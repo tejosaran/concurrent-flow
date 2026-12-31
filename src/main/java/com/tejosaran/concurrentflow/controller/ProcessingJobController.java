@@ -2,6 +2,7 @@ package com.tejosaran.concurrentflow.controller;
 
 import com.tejosaran.concurrentflow.dto.JobProgressResponse;
 import com.tejosaran.concurrentflow.dto.JobResponse;
+import com.tejosaran.concurrentflow.service.ConcurrentProcessingService;
 import com.tejosaran.concurrentflow.service.CsvProcessingService;
 import com.tejosaran.concurrentflow.service.ProcessingJobService;
 
@@ -12,8 +13,6 @@ import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
-import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.RequestParam;
 
 @RestController
 @RequestMapping("/api/jobs")
@@ -23,6 +22,8 @@ public class ProcessingJobController {
     private final ProcessingJobService jobService;
 
     private final CsvProcessingService csvProcessingService;
+
+    private final ConcurrentProcessingService concurrentProcessingService;
 
     @PostMapping(value = "/upload", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public ResponseEntity<JobResponse> uploadFile(
@@ -51,6 +52,13 @@ public class ProcessingJobController {
             @PathVariable("jobId") Long jobId) {
 
         return ResponseEntity.ok(csvProcessingService.getJobProgress(jobId));
+    }
+
+    @PostMapping("/{jobId}/process-concurrent")
+    public ResponseEntity<JobProgressResponse> processConcurrent(
+            @PathVariable("jobId") Long jobId) {
+        return ResponseEntity.ok(concurrentProcessingService.processFile(jobId));
+
     }
 
 }

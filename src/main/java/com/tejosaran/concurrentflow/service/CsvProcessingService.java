@@ -28,186 +28,186 @@ import java.util.concurrent.TimeUnit;
 @RequiredArgsConstructor
 public class CsvProcessingService {
 
-    private final ProcessingJobRepository jobRepository;
+        private final ProcessingJobRepository jobRepository;
 
-    private final TransactionRecordRepository transactionRepository;
+        private final TransactionRecordRepository transactionRepository;
 
-    private final ProcessingErrorRepository errorRepository;
+        private final ProcessingErrorRepository errorRepository;
 
-    private final TransactionValidationService validationService;
+        private final TransactionValidationService validationService;
 
-    public JobProgressResponse processFile(Long jobId) {
+        public JobProgressResponse processFile(Long jobId) {
 
-        ProcessingJob existingJob = findJob(jobId);
+                ProcessingJob existingJob = findJob(jobId);
 
-        if (existingJob.getFilePath() == null) {
+                if (existingJob.getFilePath() == null) {
 
-            throw new ResponseStatusException(
-                    HttpStatus.BAD_REQUEST,
-                    "Job has no stored file");
-        }
-
-        int claimed = jobRepository.claimJob(
-                jobId,
-                JobStatus.PENDING,
-                JobStatus.PROCESSING,
-                LocalDateTime.now());
-
-        if (claimed == 0) {
-
-            throw new ResponseStatusException(
-                    HttpStatus.CONFLICT,
-                    "Job is not in PENDING status");
-        }
-
-        ProcessingJob job = findJob(jobId);
-
-        long startTime = System.nanoTime();
-
-        long total = 0;
-        long successful = 0;
-        long failed = 0;
-
-        try (CSVReader reader = new CSVReader(
-                Files.newBufferedReader(
-                        Path.of(job.getFilePath())))) {
-
-            String[] header = reader.readNext();
-
-            String[] expectedHeader = {
-                    "transactionId",
-                    "accountId",
-                    "type",
-                    "amount"
-            };
-
-            if (!Arrays.equals(header, expectedHeader)) {
-
-                throw new IllegalArgumentException(
-                        "Invalid CSV header");
-            }
-
-            String[] row;
-
-            while ((row = reader.readNext()) != null) {
-
-                total++;
-
-                TransactionRecord transaction;
-
-                try {
-
-                    transaction = validationService.validateAndBuild(
-                            row, job, total);
-
-                    boolean duplicate = transactionRepository
-                            .existsByJob_IdAndTransactionId(
-                                    jobId,
-                                    transaction.getTransactionId());
-
-                    if (duplicate) {
-
-                        throw new IllegalArgumentException(
-                                "Duplicate transaction ID");
-                    }
-
-                } catch (IllegalArgumentException e) {
-
-                    ProcessingError error = ProcessingError.builder()
-                            .job(job)
-                            .recordNumber(total)
-                            .transactionId(
-                                    row.length > 0
-                                            ? row[0]
-                                            : null)
-                            .errorType("VALIDATION_ERROR")
-                            .errorMessage(e.getMessage())
-                            .rawRecord(Arrays.toString(row))
-                            .retryable(false)
-                            .build();
-
-                    errorRepository.save(error);
-
-                    failed++;
-
-                    continue;
+                        throw new ResponseStatusException(
+                                        HttpStatus.BAD_REQUEST,
+                                        "Job has no stored file");
                 }
 
-                transactionRepository.save(transaction);
+                int claimed = jobRepository.claimJob(
+                                jobId,
+                                JobStatus.PENDING,
+                                JobStatus.PROCESSING,
+                                LocalDateTime.now());
 
-                successful++;
-            }
+                if (claimed == 0) {
 
-            if (failed > 0) {
+                        throw new ResponseStatusException(
+                                        HttpStatus.CONFLICT,
+                                        "Job is not in PENDING status");
+                }
 
-                job.setStatus(
-                        JobStatus.COMPLETED_WITH_ERRORS);
+                ProcessingJob job = findJob(jobId);
 
-            } else {
+                long startTime = System.nanoTime();
 
-                job.setStatus(JobStatus.COMPLETED);
-            }
+                long total = 0;
+                long successful = 0;
+                long failed = 0;
 
-        } catch (Exception e) {
+                try (CSVReader reader = new CSVReader(
+                                Files.newBufferedReader(
+                                                Path.of(job.getFilePath())))) {
 
-            job.setStatus(JobStatus.FAILED);
+                        String[] header = reader.readNext();
 
-            errorRepository.save(
-                    ProcessingError.builder()
-                            .job(job)
-                            .errorType("PROCESSING_ERROR")
-                            .errorMessage(e.getMessage() == null
-                                    ? "File processing failed"
-                                    : e.getMessage())
-                            .retryable(false)
-                            .build());
+                        String[] expectedHeader = {
+                                        "transactionId",
+                                        "accountId",
+                                        "type",
+                                        "amount"
+                        };
+
+                        if (!Arrays.equals(header, expectedHeader)) {
+
+                                throw new IllegalArgumentException(
+                                                "Invalid CSV header");
+                        }
+
+                        String[] row;
+
+                        while ((row = reader.readNext()) != null) {
+
+                                total++;
+
+                                TransactionRecord transaction;
+
+                                try {
+
+                                        transaction = validationService.validateAndBuild(
+                                                        row, job, total);
+
+                                        boolean duplicate = transactionRepository
+                                                        .existsByJob_IdAndTransactionId(
+                                                                        jobId,
+                                                                        transaction.getTransactionId());
+
+                                        if (duplicate) {
+
+                                                throw new IllegalArgumentException(
+                                                                "Duplicate transaction ID");
+                                        }
+
+                                } catch (IllegalArgumentException e) {
+
+                                        ProcessingError error = ProcessingError.builder()
+                                                        .job(job)
+                                                        .recordNumber(total)
+                                                        .transactionId(
+                                                                        row.length > 0
+                                                                                        ? row[0]
+                                                                                        : null)
+                                                        .errorType("VALIDATION_ERROR")
+                                                        .errorMessage(e.getMessage())
+                                                        .rawRecord(Arrays.toString(row))
+                                                        .retryable(false)
+                                                        .build();
+
+                                        errorRepository.save(error);
+
+                                        failed++;
+
+                                        continue;
+                                }
+
+                                transactionRepository.save(transaction);
+
+                                successful++;
+                        }
+
+                        if (failed > 0) {
+
+                                job.setStatus(
+                                                JobStatus.COMPLETED_WITH_ERRORS);
+
+                        } else {
+
+                                job.setStatus(JobStatus.COMPLETED);
+                        }
+
+                } catch (Exception e) {
+
+                        job.setStatus(JobStatus.FAILED);
+
+                        errorRepository.save(
+                                        ProcessingError.builder()
+                                                        .job(job)
+                                                        .errorType("PROCESSING_ERROR")
+                                                        .errorMessage(e.getMessage() == null
+                                                                        ? "File processing failed"
+                                                                        : e.getMessage())
+                                                        .retryable(false)
+                                                        .build());
+                }
+
+                job.setTotalRecords(total);
+
+                job.setProcessedRecords(successful + failed);
+
+                job.setSuccessfulRecords(successful);
+
+                job.setFailedRecords(failed);
+
+                job.setCompletedAt(LocalDateTime.now());
+
+                long executionTime = TimeUnit.NANOSECONDS.toMillis(
+                                System.nanoTime() - startTime);
+
+                job.setProcessingTimeMs(executionTime);
+
+                ProcessingJob savedJob = jobRepository.save(job);
+
+                return buildResponse(savedJob);
         }
 
-        job.setTotalRecords(total);
+        public JobProgressResponse getJobProgress(Long jobId) {
 
-        job.setProcessedRecords(successful + failed);
+                return buildResponse(findJob(jobId));
+        }
 
-        job.setSuccessfulRecords(successful);
+        private ProcessingJob findJob(Long jobId) {
 
-        job.setFailedRecords(failed);
+                return jobRepository.findById(jobId)
+                                .orElseThrow(() -> new ResponseStatusException(
+                                                HttpStatus.NOT_FOUND,
+                                                "Job not found"));
+        }
 
-        job.setCompletedAt(LocalDateTime.now());
+        private JobProgressResponse buildResponse(
+                        ProcessingJob job) {
 
-        long executionTime = TimeUnit.NANOSECONDS.toMillis(
-                System.nanoTime() - startTime);
-
-        job.setProcessingTimeMs(executionTime);
-
-        ProcessingJob savedJob = jobRepository.save(job);
-
-        return buildResponse(savedJob);
-    }
-
-    public JobProgressResponse getJobProgress(Long jobId) {
-
-        return buildResponse(findJob(jobId));
-    }
-
-    private ProcessingJob findJob(Long jobId) {
-
-        return jobRepository.findById(jobId)
-                .orElseThrow(() -> new ResponseStatusException(
-                        HttpStatus.NOT_FOUND,
-                        "Job not found"));
-    }
-
-    private JobProgressResponse buildResponse(
-            ProcessingJob job) {
-
-        return JobProgressResponse.builder()
-                .jobId(job.getId())
-                .fileName(job.getFileName())
-                .status(job.getStatus())
-                .totalRecords(job.getTotalRecords())
-                .processedRecords(job.getProcessedRecords())
-                .successfulRecords(job.getSuccessfulRecords())
-                .failedRecords(job.getFailedRecords())
-                .processingTimeMs(job.getProcessingTimeMs())
-                .build();
-    }
+                return JobProgressResponse.builder()
+                                .jobId(job.getId())
+                                .fileName(job.getFileName())
+                                .status(job.getStatus())
+                                .totalRecords(job.getTotalRecords())
+                                .processedRecords(job.getProcessedRecords())
+                                .successfulRecords(job.getSuccessfulRecords())
+                                .failedRecords(job.getFailedRecords())
+                                .processingTimeMs(job.getProcessingTimeMs())
+                                .build();
+        }
 }
